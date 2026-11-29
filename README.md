@@ -1,6 +1,6 @@
 # LinkShort — URL Shortener & Click Analytics Platform
 
-[![CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/ci.yml)
+[![CI](https://github.com/harshiniiiiiii/linkshort/actions/workflows/ci.yml/badge.svg)](https://github.com/harshiniiiiiii/linkshort/actions/workflows/ci.yml)
 
 A full-stack URL shortener built with **Express 5**, **MongoDB**, **Redis / LRU Cache**, and **React 19 + Vite + Tailwind CSS v4**. Designed for fast redirects, clean link management, and actionable analytics.
 
