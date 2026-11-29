@@ -1,10 +1,11 @@
 services:
   - type: web
     name: linkshort-api
-    runtime: docker
-    dockerfilePath: ./Dockerfile
-    dockerContext: .
+    runtime: node
     plan: free
+    rootDir: server
+    buildCommand: cd ../client && npm ci && npm run build && cd ../server && npm ci
+    startCommand: npm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
