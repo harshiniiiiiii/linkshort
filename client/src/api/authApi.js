@@ -1,4 +1,4 @@
-import { httpClient } from "../utils/httpClient";
+import { httpClient, setAuthToken } from "../utils/httpClient";
 
 export async function registerUser({ name, email, password }) {
   const { data } = await httpClient.post("/api/auth/register", {
@@ -6,6 +6,7 @@ export async function registerUser({ name, email, password }) {
     email,
     password,
   });
+  if (data.token) setAuthToken(data.token);
   return data;
 }
 
@@ -14,12 +15,17 @@ export async function loginUser({ email, password }) {
     email,
     password,
   });
+  if (data.token) setAuthToken(data.token);
   return data;
 }
 
 export async function logoutUser() {
-  const { data } = await httpClient.post("/api/auth/logout");
-  return data;
+  try {
+    const { data } = await httpClient.post("/api/auth/logout");
+    return data;
+  } finally {
+    setAuthToken(null);
+  }
 }
 
 export async function fetchCurrentUser() {

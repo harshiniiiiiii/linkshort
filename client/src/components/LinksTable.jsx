@@ -6,6 +6,7 @@ import {
   fetchLinkQr,
   fetchUserLinks,
 } from "../api/linkApi";
+import { API_BASE_URL } from "../utils/httpClient";
 
 function BreakdownList({ title, items }) {
   return (
@@ -50,7 +51,7 @@ export default function LinksTable() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["userLinks"] }),
   });
 
-  const origin = window.location.origin;
+  const origin = API_BASE_URL || window.location.origin;
 
   const handleCopy = (shortCode, id) => {
     navigator.clipboard.writeText(`${origin}/${shortCode}`);

@@ -3,10 +3,12 @@ import Account from "../models/Account.js";
 import { env } from "../config/env.js";
 import { HttpError } from "../middleware/errorHandler.js";
 
+const isHttps = env.appUrl.startsWith("https://");
+
 export const COOKIE_OPTIONS = {
   httpOnly: true,
-  sameSite: "lax",
-  secure: env.isProd && env.appUrl.startsWith("https://"),
+  sameSite: isHttps ? "none" : "lax",
+  secure: isHttps,
   maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
 };
 

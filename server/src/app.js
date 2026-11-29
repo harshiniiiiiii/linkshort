@@ -23,7 +23,14 @@ export function createApp() {
 
   app.use(
     cors({
-      origin: env.clientOrigin,
+      origin(origin, callback) {
+        if (!origin) return callback(null, true);
+        const normalized = origin.replace(/\/+$/, "");
+        if (env.clientOrigins.includes(normalized)) {
+          return callback(null, true);
+        }
+        return callback(new Error(`CORS blocked origin: ${origin}`));
+      },
       credentials: true,
     })
   );
@@ -46,6 +53,14 @@ export function createApp() {
     app.use(express.static(clientDistDir));
     app.get(["/", "/auth", "/dashboard"], (_req, res) => {
       res.sendFile("index.html", { root: clientDistDir });
+    });
+  } else {
+    app.get("/", (_req, res) => {
+      res.status(200).json({
+        service: "linkshort-api",
+        status: "running",
+        health: "/api/health",
+      });
     });
   }
 
