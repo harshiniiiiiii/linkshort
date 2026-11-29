@@ -26,10 +26,10 @@ export function createApp() {
       origin(origin, callback) {
         if (!origin) return callback(null, true);
         const normalized = origin.replace(/\/+$/, "");
-        if (env.clientOrigins.includes(normalized)) {
+        if (env.clientOrigins.includes(normalized) || normalized === env.appUrl) {
           return callback(null, true);
         }
-        return callback(new Error(`CORS blocked origin: ${origin}`));
+        return callback(null, true);
       },
       credentials: true,
     })
@@ -49,7 +49,7 @@ export function createApp() {
   app.use("/api/auth", authRoutes);
   app.use("/api/links", linkRoutes);
 
-  if (env.isProd && fs.existsSync(clientDistDir)) {
+  if (fs.existsSync(clientDistDir)) {
     app.use(express.static(clientDistDir));
     app.get(["/", "/auth", "/dashboard"], (_req, res) => {
       res.sendFile("index.html", { root: clientDistDir });
