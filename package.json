@@ -1,0 +1,15 @@
+{
+  "name": "linkshort-pro",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Production-minded URL shortener with analytics, Redis caching and API-key authentication.",
+  "workspaces": ["server", "client"],
+  "scripts": {
+    "dev": "concurrently \"npm run dev --workspace server\" \"npm run dev --workspace client\"",
+    "build": "npm run build --workspace client",
+    "start": "npm run start --workspace server",
+    "test": "npm run test --workspace server"
+  },
+  "devDependencies": { "concurrently": "^9.2.1" },
+  "engines": { "node": ">=22.12.0" }
+}
