@@ -1,0 +1,142 @@
+openapi: 3.1.0
+info:
+  title: LinkShort Pro API
+  version: 1.0.0
+  description: API for creating, managing, redirecting and measuring short links.
+servers:
+  - url: /
+    description: Same origin (Nginx or local backend)
+  - url: http://localhost:4000
+    description: Local backend development
+security:
+  - ApiKeyAuth: []
+paths:
+  /health:
+    get:
+      security: []
+      summary: Health check
+      responses:
+        '200': { description: Service is healthy }
+  /api/v1/api-keys:
+    post:
+      security:
+        - AdminKeyAuth: []
+      summary: Create an API key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [label]
+              properties:
+                label: { type: string, maxLength: 80 }
+      responses:
+        '201': { description: API key created; raw key is returned once }
+        '401': { description: Invalid admin key }
+  /api/v1/api-keys/{id}:
+    delete:
+      security:
+        - AdminKeyAuth: []
+      summary: Revoke an API key
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: API key revoked }
+        '404': { description: API key not found or already revoked }
+  /api/v1/links:
+    post:
+      summary: Create a short link
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [originalUrl]
+              properties:
+                originalUrl: { type: string, format: uri, maxLength: 2048 }
+                customSlug: { type: string, pattern: '^[a-zA-Z0-9_-]{3,32}$' }
+                expiresAt: { type: string, format: date-time, nullable: true }
+      responses:
+        '201': { description: Short link created }
+        '400': { description: Validation error }
+        '409': { description: Custom slug already exists }
+    get:
+      summary: List links
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+        - in: query
+          name: search
+          schema: { type: string }
+      responses:
+        '200': { description: Paginated links }
+  /api/v1/links/{id}:
+    patch:
+      summary: Update a link
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                originalUrl: { type: string, format: uri }
+                expiresAt: { type: string, format: date-time, nullable: true }
+                isActive: { type: boolean }
+      responses:
+        '200': { description: Link updated }
+        '404': { description: Link not found }
+    delete:
+      summary: Delete a link and its click events
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '204': { description: Link deleted }
+        '404': { description: Link not found }
+  /api/v1/links/{id}/analytics:
+    get:
+      summary: Analytics for one link
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - in: query
+          name: days
+          schema: { type: integer, minimum: 1, maximum: 90, default: 7 }
+      responses:
+        '200': { description: Click totals, visitors, daily series and referrers }
+  /api/v1/dashboard/summary:
+    get:
+      summary: Dashboard summary
+      parameters:
+        - in: query
+          name: days
+          schema: { type: integer, minimum: 1, maximum: 90, default: 7 }
+      responses:
+        '200': { description: Link totals and click series }
+  /r/{slug}:
+    get:
+      security: []
+      summary: Redirect to the original URL and record a click
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '302': { description: Redirect }
+        '404': { description: Short link not found }
+        '410': { description: Short link inactive or expired }
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: x-api-key
+    AdminKeyAuth:
+      type: apiKey
+      in: header
+      name: x-admin-key

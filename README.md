@@ -1,94 +1,173 @@
-# LinkShort — URL Shortener & Click Analytics Platform
+# LinkShort Pro
 
-[![CI](https://github.com/harshiniiiiiii/linkshort/actions/workflows/ci.yml/badge.svg)](https://github.com/harshiniiiiiii/linkshort/actions/workflows/ci.yml)
-
-A full-stack URL shortener built with **Express 5**, **MongoDB**, **Redis / LRU Cache**, and **React 19 + Vite + Tailwind CSS v4**. Designed for fast redirects, clean link management, and actionable analytics.
-
----
+A full-stack URL shortener built to demonstrate practical backend engineering: API-key authentication, custom aliases, expiring links, click analytics, Redis caching, rate limiting, automated tests, Docker, and OpenAPI documentation.
 
 ## Features
 
-- **Instant URL Shortening**: Generates 7-character Base64URL slugs via `nanoid` with automatic collision retry.
-- **Custom Slugs & Link Management**: Authenticated users can claim custom slugs (`3–32` chars), view all links, and delete links cleanly.
-- **Link Expiration (`410 Gone`)**: Optional TTL presets (`1h`, `24h`, `7d`, `30d`) or custom ISO expiration timestamps; expired links return `HTTP 410 Gone` and invalidate cache entries.
-- **QR Code Generation**: On-demand PNG Data URL and SVG QR code generation (`GET /api/links/:code/qr`) with one-click download.
-- **Click Analytics**: Tracks clicks with parsed **Device** (Desktop/Mobile/Tablet/Bot), **Browser**, **Referrer**, and **Country** headers (`CF-IPCountry` / `X-Vercel-IP-Country`).
-- **Redirect Cache (Redis + In-Memory LRU Fallback)**: Cache-aside lookup (`getCachedLink` -> MongoDB fallback -> `setCachedLink`) powered by `ioredis` when `REDIS_URL` is configured, gracefully falling back to a bounded 5,000-entry LRU TTL cache locally.
-- **IP Rate Limiting**: Sliding-window protection (`express-rate-limit`) on auth and link-creation routes with standard `RateLimit-*` headers and `429` JSON responses.
+- Create, list, update, and delete short links.
+- Optional custom aliases and expiry dates.
+- Redirect tracking with click timestamps, referrer host, and user-agent.
+- Privacy-conscious visitor counting: raw IP addresses are **not** stored; a salted HMAC is stored instead.
+- Redis cache for redirect lookups, with a MongoDB fallback if Redis is unavailable.
+- Redis-backed rate limiting, with an in-memory fallback for local development.
+- Hashed API keys; the original key is shown only once.
+- Analytics per link and a seven-day dashboard summary.
+- OpenAPI specification and Swagger UI.
+- Unit tests for validation and key-handling utilities.
 
----
+## Tech stack
 
-## Screenshots
+- **Frontend:** React 19 + Vite
+- **Backend:** Node.js 22 + Express 5
+- **Database:** MongoDB + Mongoose
+- **Caching / distributed rate limiting:** Redis + node-redis
+- **Validation:** Zod
+- **Testing:** Node's built-in test runner
+- **Deployment:** Docker Compose + Nginx
 
-| Home Shortener | Sign In / Register |
-| :---: | :---: |
-| ![Home Page](docs/screenshots/home.png) | ![Auth Page](docs/screenshots/auth.png) |
+## Run with Docker (recommended)
 
-| Dashboard & Links Table | QR Code Modal | Click Analytics Modal |
-| :---: | :---: | :---: |
-| ![Dashboard](docs/screenshots/dashboard.png) | ![QR Modal](docs/screenshots/qr-modal.png) | ![Analytics Modal](docs/screenshots/analytics-modal.png) |
+1. Install Docker Desktop.
+2. Copy `.env.example` to `.env`.
+3. Replace both secret values in `.env` with long random values. For example, generate them with `openssl rand -hex 32` in a terminal. Never commit `.env`.
+4. Start the stack:
 
----
+   ```bash
+   docker compose up --build
+   ```
+
+5. Open [http://localhost:8080](http://localhost:8080).
+
+The dashboard needs an API key. Create one with the admin bootstrap secret from `.env`:
+
+```bash
+curl -X POST http://localhost:8080/api/v1/api-keys \
+  -H 'Content-Type: application/json' \
+  -H 'x-admin-key: YOUR_ADMIN_API_KEY' \
+  -d '{"label":"My dashboard key"}'
+```
+
+Copy the `apiKey` value from the response. It is displayed only at creation time. Paste it into the dashboard. The API key is kept in the browser session storage and is cleared when the session ends. Keep the returned `key.id` so you can revoke it later:
+
+```bash
+curl -X DELETE http://localhost:8080/api/v1/api-keys/KEY_RECORD_ID \
+  -H 'x-admin-key: YOUR_ADMIN_API_KEY'
+```
+
+## Run locally without Docker
+
+Prerequisites: Node.js 22.12+, MongoDB 7.2+ (8 recommended), and Redis 7.2+ (8 recommended).
+
+```bash
+cp .env.example .env
+# Edit secrets and set APP_URL=http://localhost:4000 for this non-Docker setup.
+npm install
+npm run dev
+```
+
+- Frontend: [http://localhost:5173](http://localhost:5173)
+- Backend: [http://localhost:4000](http://localhost:4000)
+- Swagger UI: [http://localhost:4000/docs](http://localhost:4000/docs)
+- OpenAPI JSON: [http://localhost:4000/openapi.json](http://localhost:4000/openapi.json)
+
+Create an API key using the same `curl` request, but use `http://localhost:4000` as the base URL.
+
+## API overview
+
+All management endpoints require the `x-api-key` header, except health checks, redirect requests, Swagger docs, and API-key creation (which requires `x-admin-key`).
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/health` | Health check |
+| `POST` | `/api/v1/api-keys` | Create an API key using the admin bootstrap secret |
+| `DELETE` | `/api/v1/api-keys/:id` | Revoke an API key using the admin bootstrap secret |
+| `POST` | `/api/v1/links` | Create a short link |
+| `GET` | `/api/v1/links` | List links (`page`, `limit`, `search`) |
+| `PATCH` | `/api/v1/links/:id` | Update destination, expiry, or active status |
+| `DELETE` | `/api/v1/links/:id` | Delete a link and its click events |
+| `GET` | `/api/v1/links/:id/analytics` | Per-link analytics (`days`, 1–90) |
+| `GET` | `/api/v1/dashboard/summary` | Dashboard metrics (`days`, 1–90) |
+| `GET` | `/r/:slug` | Redirect and record a click |
+
+### Create a link
+
+```bash
+curl -X POST http://localhost:4000/api/v1/links \
+  -H 'Content-Type: application/json' \
+  -H 'x-api-key: YOUR_API_KEY' \
+  -d '{"originalUrl":"https://example.com/article","customSlug":"my-article","expiresAt":"2027-01-31T23:59:59.000Z"}'
+```
+
+`customSlug` and `expiresAt` are optional. Slugs must be 3–32 characters and contain only letters, numbers, `_` or `-`. Only `http` and `https` destination URLs are accepted.
+
+### Update a link
+
+```bash
+curl -X PATCH http://localhost:4000/api/v1/links/LINK_ID \
+  -H 'Content-Type: application/json' \
+  -H 'x-api-key: YOUR_API_KEY' \
+  -d '{"isActive":false}'
+```
+
+### Get analytics
+
+```bash
+curl 'http://localhost:4000/api/v1/links/LINK_ID/analytics?days=7' \
+  -H 'x-api-key: YOUR_API_KEY'
+```
+
+## Tests
+
+```bash
+npm test
+```
+
+The tests use Node's built-in test runner and do not require MongoDB or Redis. `npm install` creates a lockfile; commit `package-lock.json` so later installs use a reproducible dependency tree.
+
+## Benchmark redirect performance
+
+Create a test short link first, then run the benchmark against it:
+
+```bash
+TARGET_URL=http://localhost:8080/r/my-test-link REQUESTS=100 CONCURRENCY=20 npm run benchmark --workspace server
+```
+
+Run the same command with Redis enabled and disabled, using the same request count and concurrency. The default rate limit is 120 requests per minute; for larger tests, temporarily raise `RATE_LIMIT_MAX` in `.env` and restart the stack. Record the measured p50/p95/p99 latency and throughput in your README. This is a simple load probe, not a substitute for a production load test; do not run it against a service you do not own.
 
 ## Architecture
 
 ```text
-Client (React 19, Vite, TanStack Router/Query, Redux Toolkit)
-   │
-   ▼ HTTP (Same-origin in production / Vite proxy in dev)
-Express 5 Server (server/src/app.js)
-   ├── /api/auth/*     ──► authLimiter ──► authService ──► MongoDB (Account)
-   ├── /api/links/*    ──► linkCreationLimiter ──► linkService ──► MongoDB (Link, ClickEvent)
-   ├── /api/links/:c/qr──► qrcode (PNG Data URL / SVG)
-   └── GET /:code      ──► Cache-Aside (Redis or Memory LRU)
-                              ├── Cache Hit  ──► 302 Redirect + ClickEvent
-                              └── Cache Miss ──► MongoDB Link ──► Populate Cache ──► 302 Redirect
+Browser (React)
+      |
+      v
+ Nginx :8080  -------- /api/* and /r/* --------> Express :4000
+                                                     |
+                                         +-----------+-----------+
+                                         |                       |
+                                      MongoDB                  Redis
+                                  links / API keys       redirect cache /
+                                  click events           rate-limit counters
 ```
 
-### Engineering Trade-offs
+### Important design decisions
 
-1. **Slug Collision Handling**:
-   - **Choice**: `nanoid(7)` (64-symbol alphabet, $64^7 \approx 4.4 \times 10^{12}$ combinations) backed by a MongoDB unique index and a 5-attempt retry loop on `E11000` duplicate-key errors.
-   - **Trade-off**: Avoids the single-point-of-failure coordination bottleneck of an auto-incrementing central counter or ZooKeeper range allocator, while keeping collisions statistically negligible until billions of active links exist. Custom slugs bypass retries and return `409 Conflict` immediately.
+1. **Store a hash of API keys, not the raw key.** A leaked database does not directly reveal working API credentials.
+2. **Use a dedicated admin bootstrap secret to create API keys.** This avoids shipping a default public API key. Rotate the bootstrap secret after setup using your deployment's secret manager.
+3. **Cache redirect lookups, not analytics.** Redirects are latency-sensitive; analytics remain in MongoDB and are queried for reporting.
+4. **Invalidate cache on mutations.** Destination, active-state, and delete operations clear the corresponding Redis entry.
+5. **Do not store raw IP addresses.** A keyed hash supports approximate unique-visitor metrics without keeping the original address.
+6. **Use 302 redirects.** This avoids browsers permanently caching a destination while a link is changed.
+7. **Keep rate limiting distributed when Redis is available.** The in-memory fallback is intended for local development or temporary Redis outages; it is not shared across multiple app instances.
 
-2. **`301` Permanent vs `302` Temporary Redirects**:
-   - **Choice**: `302 Found` (`res.redirect(302, targetUrl)`).
-   - **Trade-off**: Browsers aggressively cache `301 Moved Permanently` responses locally, bypassing our server on repeat visits. That breaks **click analytics**, **link expiration (`410 Gone`)**, and **link deletion**. Using `302` sacrifices client-side caching in exchange for accurate telemetry and lifecycle control. (At scale, an edge worker or CDN can still serve the redirect in <5ms while emitting async analytics.)
+## Before putting it on the public internet
 
-3. **Scaling Redirects to High QPS**:
-   - **Read Path**: Put Redis Cluster (or Cloudflare KV / edge cache) in front of the database using cache-aside with TTL capped to `min(1h, expiresAt - now)`. Most workloads are 90%+ read-heavy; a small Redis cluster absorbs tens of thousands of QPS easily.
-   - **Write Path (Analytics Bottleneck)**: Currently, each redirect awaits `Link.updateOne($inc)` + `ClickEvent.create()`. To scale past ~5k–10k QPS, we would decouple telemetry from the redirect response: push click events onto a non-blocking stream (Kafka / Redis Streams / SQS) and have batch workers flush aggregated click counts and `ClickEvent` documents to MongoDB/ClickHouse asynchronously.
-   - **Database Sharding**: Partition the `links` collection by hash of `shortCode` so point lookups (`{ shortCode }`) always route to a single shard.
+This is a portfolio-grade starter, not a fully operated SaaS. Before public production use, add account ownership and tenant isolation, HTTPS, a managed secrets store, an API-key rotation workflow, bot filtering, abuse reporting, link safety checks, retention controls for click events, structured monitoring, and a distributed job/queue strategy for high-volume analytics. Set `TRUST_PROXY` only to the exact proxy topology you control. Do not expose the admin bootstrap key to the browser.
 
----
+## Suggested portfolio demo
 
-## Quick Start
-
-### 1. Local Development
-
-```bash
-# Server (requires MongoDB running on 127.0.0.1:27017)
-cd server
-npm install
-npm run dev
-
-# Client (in another terminal)
-cd client
-npm install
-npm run dev
-```
-
-### 2. Run API Tests
-
-```bash
-cd server
-npm test
-```
-
-### 3. Production / Docker Deployment
-
-```bash
-docker compose up --build
-```
-
-Or deploy directly to Render using the included [render.yaml](render.yaml) and [Dockerfile](Dockerfile).
+1. Create a link with a memorable alias.
+2. Open the short URL in an incognito tab a few times.
+3. Show the click count and daily analytics in the dashboard.
+4. Disable the link and demonstrate the `410 Gone` response.
+5. Re-enable it, change its destination, and show that the Redis cache is invalidated.
+6. Compare redirect latency with Redis enabled and disabled; report your actual measured results rather than inventing a benchmark.

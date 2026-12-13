@@ -1,16 +1,27 @@
-import { env } from "./config/env.js";
-import { connectDatabase } from "./config/db.js";
-import { createApp } from "./app.js";
+const { createApp } = require('./app');
+const { connectDatabase } = require('./config/database');
+const { connectRedis, closeRedis } = require('./config/redis');
+const config = require('./config/env');
 
-const app = createApp();
+async function start() {
+  await connectDatabase();
+  await connectRedis();
+  const app = createApp();
+  const server = app.listen(config.port, () => console.log(`LinkShort Pro API listening on port ${config.port}`));
 
-connectDatabase()
-  .then(() => {
-    app.listen(env.port, () => {
-      console.log(`Server running at ${env.appUrl}`);
+  async function shutdown(signal) {
+    console.log(`${signal} received; shutting down gracefully.`);
+    server.close(async () => {
+      await closeRedis();
+      process.exit(0);
     });
-  })
-  .catch((err) => {
-    console.error("Failed to start server:", err);
-    process.exit(1);
-  });
+    setTimeout(() => process.exit(1), 10_000).unref();
+  }
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+}
+
+start().catch((error) => {
+  console.error('Failed to start LinkShort Pro:', error);
+  process.exit(1);
+});

@@ -1,75 +1,47 @@
-import express from "express";
-import cors from "cors";
-import cookieParser from "cookie-parser";
-import path from "node:path";
-import fs from "node:fs";
-import { fileURLToPath } from "node:url";
+const fs = require('node:fs');
+const path = require('node:path');
+const express = require('express');
+const helmet = require('helmet');
+const cors = require('cors');
+const morgan = require('morgan');
+const YAML = require('yaml');
+const swaggerUi = require('swagger-ui-express');
+const config = require('./config/env');
+const apiRoutes = require('./routes/apiRoutes');
+const { redirectLink } = require('./controllers/linkController');
+const { rateLimit } = require('./middleware/rateLimit');
 
-import { env } from "./config/env.js";
-import { attachSession } from "./middleware/attachSession.js";
-import { errorHandler } from "./middleware/errorHandler.js";
-import authRoutes from "./routes/authRoutes.js";
-import linkRoutes from "./routes/linkRoutes.js";
-import { resolveAndTrackLink } from "./services/linkService.js";
-import { getCacheStats } from "./services/cacheService.js";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const clientDistDir = path.resolve(__dirname, "../../client/dist");
-
-export function createApp() {
+function createApp() {
   const app = express();
+  app.set('trust proxy', config.trustProxy ? 1 : false);
+  app.disable('x-powered-by');
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+  app.use(cors({ origin: config.corsOrigins, methods: ['GET', 'POST', 'PATCH', 'DELETE'], allowedHeaders: ['Content-Type', 'x-api-key', 'x-admin-key'] }));
+  app.use(express.json({ limit: '20kb' }));
+  app.use(morgan(config.nodeEnv === 'production' ? 'combined' : 'dev'));
+  app.use(rateLimit());
 
-  app.set("trust proxy", 1);
+  app.get('/health', (req, res) => res.json({ status: 'ok', service: 'linkshort-pro-api', timestamp: new Date().toISOString() }));
 
-  app.use(
-    cors({
-      origin(origin, callback) {
-        if (!origin) return callback(null, true);
-        const normalized = origin.replace(/\/+$/, "");
-        if (env.clientOrigins.includes(normalized) || normalized === env.appUrl) {
-          return callback(null, true);
-        }
-        return callback(null, true);
-      },
-      credentials: true,
-    })
-  );
-  app.use(express.json());
-  app.use(express.urlencoded({ extended: true }));
-  app.use(cookieParser());
-  app.use(attachSession);
+  const openApiPath = path.join(__dirname, '..', 'openapi.yaml');
+  const openApiSpec = YAML.parse(fs.readFileSync(openApiPath, 'utf8'));
+  app.get('/openapi.json', (req, res) => res.json(openApiSpec));
+  app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec, { explorer: true }));
 
-  app.get("/api/health", (_req, res) => {
-    res.status(200).json({
-      status: "ok",
-      cache: getCacheStats(),
-    });
+  app.use('/api/v1', apiRoutes);
+  app.get('/r/:slug', redirectLink);
+
+  app.use((req, res) => res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found.' } }));
+  app.use((error, req, res, next) => {
+    console.error(error);
+    if (res.headersSent) return next(error);
+    if (error.type === 'entity.parse.failed') {
+      return res.status(400).json({ error: { code: 'INVALID_JSON', message: 'Request body must be valid JSON.' } });
+    }
+    return res.status(500).json({ error: { code: 'INTERNAL_SERVER_ERROR', message: 'Something went wrong. Please retry.' } });
   });
 
-  app.use("/api/auth", authRoutes);
-  app.use("/api/links", linkRoutes);
-
-  if (fs.existsSync(clientDistDir)) {
-    app.use(express.static(clientDistDir));
-    app.get(["/", "/auth", "/dashboard"], (_req, res) => {
-      res.sendFile("index.html", { root: clientDistDir });
-    });
-  } else {
-    app.get("/", (_req, res) => {
-      res.status(200).json({
-        service: "linkshort-api",
-        status: "running",
-        health: "/api/health",
-      });
-    });
-  }
-
-  // Use 302 Found so browsers do not permanently cache redirects and analytics remain accurate
-  app.get("/:code", async (req, res) => {
-    const targetUrl = await resolveAndTrackLink(req.params.code, req);
-    res.redirect(302, targetUrl);
-  });
-
-  app.use(errorHandler);
   return app;
 }
+
+module.exports = { createApp };
